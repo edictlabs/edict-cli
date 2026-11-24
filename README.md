@@ -40,3 +40,7 @@ runner.
 ## Contact
 
 hello@edictlabs.ai. Security reports: [edictlabs.ai/security](https://edictlabs.ai/security/).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
