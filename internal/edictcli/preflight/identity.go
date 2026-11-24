@@ -35,8 +35,6 @@ var (
 
 // ValidAccountID reports whether id has the shape of an AWS account id:
 // exactly 12 ASCII digits. CallerIdentity accepts an account only if it does.
-// The rule must admit exactly what the server's account check admits; a
-// server-side test pins this function to it.
 func ValidAccountID(id string) bool { return accountPattern.MatchString(id) }
 
 // errAWSNotFound is returned when the aws CLI is not installed.
