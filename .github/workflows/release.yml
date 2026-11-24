@@ -211,7 +211,8 @@ jobs:
   # install-edict.sh, SHA256SUMS and the provenance bundle, after proving
   # each file verifies against the bundle with no credentials, the way a
   # user checks it. It refuses a tag that already has a release or draft, a
-  # tag moved since the build, and a repository that is not public, so a
+  # tag moved since the build, and a stable release from a repository that
+  # is not public (pre-releases may publish privately for review), so a
   # re-run never replaces published assets. A failed precondition fails the
   # job before anything is downloaded; fix it and re-run the failed jobs.
   publish:
@@ -227,6 +228,7 @@ jobs:
       - name: Check the repository and that the tag has no release
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           set -euo pipefail
           if ! repo="$(gh api "repos/$GITHUB_REPOSITORY" --jq '[.full_name, .visibility, (.archived | tostring)] | @tsv' 2>err.txt)"; then
@@ -241,8 +243,11 @@ jobs:
             echo "::error::$GITHUB_REPOSITORY resolves to $name; not publishing to a renamed or moved repository"
             exit 1
           fi
-          if [ "$visibility" != "public" ]; then
-            echo "::error::$GITHUB_REPOSITORY is $visibility, not public; users could not download from it, so not publishing"
+          # A private repository may carry pre-releases for review by
+          # organization members; a stable release needs a public repository,
+          # or users could not download it.
+          if [ "$visibility" != "public" ] && [ "$PRERELEASE" != "true" ]; then
+            echo "::error::$GITHUB_REPOSITORY is $visibility, not public; a stable release must be downloadable by users, so not publishing. Pre-releases (x.y.z-rc.n) may publish to a private repository for review"
             exit 1
           fi
           if [ "$archived" != "false" ]; then
