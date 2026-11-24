@@ -1,0 +1,1 @@
+{"command":"cd infra \u0026\u0026 bash -c \"terraform apply -auto-approve\"","conversation_id":"c-1","cursor_version":"3.1.0","cwd":"/work","generation_id":"g-1","hook_event_name":"beforeShellExecution","sandbox":false,"workspace_roots":["/work"]}

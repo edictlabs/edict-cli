@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/"
+    },
+    "edict": {
+      "url": "https://platform.edictlabs.ai/api/v1/mcp"
+    }
+  },
+  "theme": "dark"
+}

@@ -1,0 +1,12 @@
+{
+	"hooks": {
+		"beforeShellExecution": [
+			{"command": "audit.sh --tag SENTINEL-other-hook-value"},
+			{
+				"command": "edict hook --client cursor",
+				"timeout": 10,
+				"failClosed": true
+			}
+		]
+	}
+}

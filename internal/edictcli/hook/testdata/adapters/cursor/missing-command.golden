@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+{"permission":"allow"}
+--- stderr
+edict hook: beforeShellExecution event has no command; not checked

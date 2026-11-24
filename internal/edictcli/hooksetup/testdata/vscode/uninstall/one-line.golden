@@ -1,0 +1,1 @@
+{"hooks":{"PreToolUse":[{"command": "audit.sh --tag SENTINEL-other-hook-value"}]}}

@@ -1,0 +1,350 @@
+name: release
+
+# Releases the edict CLI from this repository.
+#
+#   push of an edict-v<semver> tag   build, attest, publish
+#   workflow_dispatch                dry run: build and upload the artifact,
+#                                    never attest, never publish
+#
+# The jobs and what each may do:
+#
+#   version   resolves and checks the version          contents: read
+#   build     scripts/edict-dist.sh, archives,         contents: read
+#             installer and SHA256SUMS
+#   attest    SLSA provenance for each file in SUMS    id-token + attestations: write
+#   publish   the GitHub Release for the pushed tag     contents: write
+#
+# Everything is published to this repository's own releases with the publish
+# job's GITHUB_TOKEN; no other credential is used. The attest job also keeps
+# the signed bundle, and the release carries it as
+# edict-provenance.sigstore.json next to the archives and SHA256SUMS, so
+# gh attestation verify --bundle checks a download against it offline.
+
+on:
+  push:
+    tags:
+      - 'edict-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to stamp, "dev" or semver such as 1.2.0-rc.1 (dry run: nothing is published)'
+        type: string
+        default: dev
+
+# One run per ref, and never cancelled: cancelling a release halfway could
+# leave a tag with a half-made release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+    steps:
+      # Full history (blobs fetched on demand) so the tagged commit can be
+      # checked against main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Resolve and check the version
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$'
+          if [ "$EVENT" = "push" ]; then
+            version="${REF_NAME#edict-v}"
+            if ! [[ "$version" =~ $semver ]]; then
+              echo "::error::tag $REF_NAME is not edict-v<semver>, for example edict-v1.2.0 or edict-v1.2.0-rc.1"
+              exit 1
+            fi
+            # Only reviewed code is released: the tagged commit must already
+            # be on main. fetch-depth: 0 already fetched every branch as
+            # origin/*.
+            git rev-parse --verify --quiet origin/main >/dev/null || {
+              echo "::error::origin/main is missing from the checkout; cannot check the tag against main"
+              exit 1
+            }
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::tag $REF_NAME points at ${GITHUB_SHA::12}, which is not on main; tag a commit on main"
+              exit 1
+            fi
+          else
+            version="${DISPATCH_VERSION:-dev}"
+            if [ "$version" != "dev" ] && ! [[ "$version" =~ $semver ]]; then
+              echo "::error::version $version is not \"dev\" or semver"
+              exit 1
+            fi
+          fi
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          fi
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+          echo "edict $version (prerelease: $prerelease) from ${GITHUB_SHA::12}"
+
+  # No Go cache, on purpose: release binaries are built from the module proxy
+  # and source alone, never from a restored build cache, so nothing a cache
+  # held can reach a published binary.
+  build:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The toolchain go.mod names, which is what edict-dist.sh requires for a
+      # release version.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build archives and SHA256SUMS
+        env:
+          # Passed through the environment, never interpolated into the
+          # script; edict-dist.sh validates it.
+          EDICT_VERSION: ${{ needs.version.outputs.version }}
+          EDICT_DIST_DIR: dist
+        run: scripts/edict-dist.sh
+
+      - name: Artifact name
+        id: name
+        env:
+          EDICT_VERSION: ${{ needs.version.outputs.version }}
+        run: echo "artifact=edict-${EDICT_VERSION}-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: |
+            dist/edict_*
+            dist/install-edict.sh
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  # Provenance for every file SHA256SUMS lists (the archives and
+  # install-edict.sh), signed with this run's OIDC identity, so a download
+  # can be checked against the release's bundle with
+  #   gh attestation verify <file> --bundle edict-provenance.sigstore.json \
+  #     --repo edictlabs/edict-cli \
+  #     --signer-workflow edictlabs/edict-cli/.github/workflows/release.yml \
+  #     --source-ref refs/tags/<tag> --deny-self-hosted-runners
+  # install-edict.sh runs exactly that check on the archive before it
+  # installs anything.
+  # One attestation covers every subject, so the bundle the action writes is
+  # the single file a download is checked against; it is uploaded as an
+  # artifact for the publish job to attach to the release.
+  # Tag pushes only: a dry run's build is not something to vouch for.
+  attest:
+    needs: build
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+
+      - name: Check the archives against SHA256SUMS
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        id: provenance
+        with:
+          subject-checksums: dist/SHA256SUMS
+
+      # The action appends to its bundle file, so it must hold exactly one
+      # bundle: this run's.
+      - name: Stage the provenance bundle
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          lines="$(grep -c . "$BUNDLE")"
+          if [ "$lines" != 1 ]; then
+            echo "::error::$BUNDLE holds $lines bundles, want exactly this run's one"
+            exit 1
+          fi
+          mkdir provenance
+          cp "$BUNDLE" provenance/edict-provenance.sigstore.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}-provenance
+          path: provenance/edict-provenance.sigstore.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # THE PUBLISH TARGET. The only job that writes anything: it creates the
+  # GitHub Release for the pushed tag in this repository with the archives,
+  # install-edict.sh, SHA256SUMS and the provenance bundle, after proving
+  # each file verifies against the bundle with no credentials, the way a
+  # user checks it. It refuses a tag that already has a release or draft, a
+  # tag moved since the build, and a repository that is not public, so a
+  # re-run never replaces published assets. A failed precondition fails the
+  # job before anything is downloaded; fix it and re-run the failed jobs.
+  publish:
+    needs: [version, build, attest]
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Check the repository and that the tag has no release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! repo="$(gh api "repos/$GITHUB_REPOSITORY" --jq '[.full_name, .visibility, (.archived | tostring)] | @tsv' 2>err.txt)"; then
+            cat err.txt >&2
+            echo "::error::cannot read $GITHUB_REPOSITORY"
+            exit 1
+          fi
+          IFS=$'\t' read -r name visibility archived <<<"$repo"
+          # The API follows a renamed repository's redirect; publish only
+          # under the name the installer and release notes use.
+          if [ "$name" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::$GITHUB_REPOSITORY resolves to $name; not publishing to a renamed or moved repository"
+            exit 1
+          fi
+          if [ "$visibility" != "public" ]; then
+            echo "::error::$GITHUB_REPOSITORY is $visibility, not public; users could not download from it, so not publishing"
+            exit 1
+          fi
+          if [ "$archived" != "false" ]; then
+            echo "::error::$GITHUB_REPOSITORY is archived; not publishing"
+            exit 1
+          fi
+          # Never replace or add to an existing release: no published or
+          # draft release of this tag may exist yet. The lookup fails the
+          # step on any API error rather than reading it as "none".
+          existing="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .html_url')"
+          if [ -n "$existing" ]; then
+            echo "::error::$GITHUB_REPOSITORY already has a release for $TAG ($existing); not overwriting it. A draft left by a failed run must be deleted by hand first"
+            exit 1
+          fi
+
+      # The tag must still name the commit that was checked against main and
+      # built: a tag moved mid-run would attach these assets to another
+      # commit. The commits endpoint dereferences annotated tags.
+      - name: Check the tag still names the built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tagged="$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${TAG}" --jq .sha)"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $TAG now points at ${tagged::12}, not the built commit ${GITHUB_SHA::12}; not publishing"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}-provenance
+          path: provenance
+
+      - name: Check the archives against SHA256SUMS
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS
+
+      # Each file SHA256SUMS lists must verify against the bundle exactly as
+      # the release notes tell a user to check it: no token, no gh sign-in.
+      - name: Verify every file against the bundle without credentials
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          GH_CONFIG_DIR="$(mktemp -d)"
+          export GH_CONFIG_DIR
+          unset GH_TOKEN GITHUB_TOKEN
+          signer="${GITHUB_REPOSITORY}/.github/workflows/release.yml"
+          n=0
+          while read -r _ file; do
+            file="${file#\*}"
+            gh attestation verify "$file" \
+              --bundle ../provenance/edict-provenance.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$signer" \
+              --source-ref "refs/tags/$TAG" \
+              --deny-self-hosted-runners >/dev/null
+            echo "verified $file"
+            n=$((n + 1))
+          done < SHA256SUMS
+          [ "$n" -gt 0 ] || { echo "::error::SHA256SUMS lists no files"; exit 1; }
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          edict ${VERSION}, built from ${GITHUB_REPOSITORY}@${GITHUB_SHA::12} by
+          ${GITHUB_REPOSITORY}/.github/workflows/release.yml for ${TAG}.
+
+          Every file is listed in SHA256SUMS and covered by one signed build
+          provenance attestation, attached as edict-provenance.sigstore.json.
+          Checking a file against that bundle needs the GitHub CLI, gh, but no
+          sign-in.
+
+          Install on macOS or Linux (gh release download needs gh signed in to
+          any GitHub account). The installer checks the archive against
+          SHA256SUMS and the bundle before it installs anything:
+
+              tag=${TAG}
+              gh release download "\$tag" --repo ${GITHUB_REPOSITORY} --pattern install-edict.sh --pattern edict-provenance.sigstore.json --clobber
+              gh attestation verify install-edict.sh --bundle edict-provenance.sigstore.json --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref "refs/tags/\$tag" --deny-self-hosted-runners
+              sh install-edict.sh --version "\${tag#edict-v}"
+
+          Or download any file with a browser or curl, without a GitHub
+          account, and verify it by hand before running it:
+
+              sha256sum --ignore-missing -c SHA256SUMS
+              gh attestation verify <file> --bundle edict-provenance.sigstore.json --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref refs/tags/${TAG} --deny-self-hosted-runners
+          EOF
+          # --verify-tag attaches the release to the pushed tag and never
+          # creates one; the API refuses a second release for one tag.
+          flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "edict ${VERSION}" --notes-file notes.md)
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" "${flags[@]}" dist/edict_* dist/install-edict.sh dist/SHA256SUMS provenance/edict-provenance.sigstore.json

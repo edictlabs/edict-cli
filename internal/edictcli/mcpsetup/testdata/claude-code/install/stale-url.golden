@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "edict": {
+      "type": "http",
+      "url": "https://platform.edictlabs.ai/api/v1/mcp"
+    },
+    "github": {
+      "url": "https://x"
+    }
+  }
+}

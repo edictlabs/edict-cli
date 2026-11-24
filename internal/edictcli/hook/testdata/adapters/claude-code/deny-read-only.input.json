@@ -1,0 +1,1 @@
+{"cwd":"/work","hook_event_name":"PreToolUse","session_id":"s-1","tool_input":{"command":"kubectl get pods -n prod"},"tool_name":"Bash","tool_use_id":"t-1"}

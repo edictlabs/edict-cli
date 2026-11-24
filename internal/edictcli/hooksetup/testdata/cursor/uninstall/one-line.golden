@@ -1,0 +1,1 @@
+{"hooks":{"beforeShellExecution":[{"command": "audit.sh --tag SENTINEL-other-hook-value"}]}}

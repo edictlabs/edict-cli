@@ -1,0 +1,8 @@
+{
+  "servers": {
+    "edict": {
+      "type": "http",
+      "url": "https://platform.edictlabs.ai/api/v1/mcp"
+    }
+  }
+}

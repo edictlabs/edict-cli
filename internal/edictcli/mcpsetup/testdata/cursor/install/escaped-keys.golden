@@ -1,0 +1,9 @@
+{
+  "a\"b}": "x\\y{",
+  "mcpServers": {
+    "we\"ird": {"url": "https://x/}"},
+    "edict": {
+      "url": "https://platform.edictlabs.ai/api/v1/mcp"
+    }
+  }
+}

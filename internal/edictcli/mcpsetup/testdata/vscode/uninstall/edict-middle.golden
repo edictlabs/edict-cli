@@ -1,0 +1,6 @@
+{
+  "servers": {
+    "a": {"url": "https://a"},
+    "b": {"url": "https://b"}
+  }
+}

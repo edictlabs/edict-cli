@@ -1,0 +1,4 @@
+exit 0
+--- stdout
+--- stderr
+edict hook: run_in_terminal tool_input has no command; not checked

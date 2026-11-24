@@ -1,0 +1,4 @@
+exit 2
+--- stdout
+--- stderr
+Edict steered this command away: `terraform apply -auto-approve` runs terraform on this machine. Cloud and infrastructure work goes through Edict, not local tools. Call the Edict MCP tool request_change with the change you want (an action, a spec change, or a build). Edict checks it against your org's rules, a person approves it with a passkey when it needs approval, and Edict runs it with a credential scoped to that one call and returns a receipt. If the result is pending, call status with the envelope_id later. This applies to read-only commands too: this machine is meant to hold no cloud credentials. Do not retry the command another way. If the Edict MCP server is not connected, tell the user.

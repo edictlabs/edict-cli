@@ -1,0 +1,12 @@
+{
+  "theme": "dark",
+  "projects": {
+    "/a": {"x": 1}
+  },
+  "servers": {
+    "edict": {
+      "type": "http",
+      "url": "https://platform.edictlabs.ai/api/v1/mcp"
+    }
+  }
+}

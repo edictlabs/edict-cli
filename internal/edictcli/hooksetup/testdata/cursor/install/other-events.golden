@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {"command": "notify.sh"}
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "edict hook --client cursor",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ]
+  }
+}

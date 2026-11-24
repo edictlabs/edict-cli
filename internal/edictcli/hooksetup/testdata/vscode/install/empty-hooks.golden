@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "command": "edict hook --client vscode",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}

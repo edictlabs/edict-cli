@@ -1,0 +1,1 @@
+{"cwd":"/work","hook_event_name":"PreToolUse","session_id":"s-1","tool_input":{"command":"cd infra \u0026\u0026 bash -c \"terraform apply -auto-approve\""},"tool_name":"Bash","tool_use_id":"t-1"}

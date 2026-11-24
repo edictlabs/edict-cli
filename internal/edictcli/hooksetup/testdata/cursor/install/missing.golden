@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "edict hook --client cursor",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "Bash", "hooks": [{"type": "command", "command": "audit.sh --tag SENTINEL-other-hook-value"}]},
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "edict hook --client codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

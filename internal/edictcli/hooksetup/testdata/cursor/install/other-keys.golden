@@ -1,0 +1,15 @@
+{
+  "theme": "dark",
+  "permissions": {
+    "allow": ["Read"]
+  },
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "edict hook --client cursor",
+        "timeout": 10,
+        "failClosed": true
+      }
+    ]
+  }
+}

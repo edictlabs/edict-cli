@@ -1,0 +1,1 @@
+{"hook_event_name":"PreToolUse","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: deploy.sh\n+aws s3 rb s3://b\n*** End Patch"}}

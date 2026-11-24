@@ -1,0 +1,4 @@
+exit 0
+--- stdout
+--- stderr
+edict hook: hook input is not a JSON object (unexpected end of JSON input); not checked
