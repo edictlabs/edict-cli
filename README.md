@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://docs.edictlabs.ai/edictlabs-bird.svg" alt="Edict Labs" width="160">
+</p>
+
 # edict
 
 The `edict` CLI by [Edict Labs](https://edictlabs.ai).
