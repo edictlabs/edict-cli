@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/edictlabs/edict-cli/internal/edictcli/configfile"
 	"github.com/edictlabs/edict-cli/internal/edictcli/hook"
 	"github.com/edictlabs/edict-cli/internal/edictcli/hooksetup"
 )
@@ -42,12 +43,16 @@ treat as approval (see Cursor below).
 
 install adds the hook to the client's config and uninstall removes it,
 leaving every other hook and setting in the file as it was. Both back the
-file up next to itself (NAME.edict-backup-TIMESTAMP) before changing it,
-do nothing when there is nothing to change, so running them again is
-safe, and print the change as a diff with other hooks' string values
-shown as <redacted>. A file with comments is refused rather than
-rewritten. The hook command written is "edict hook --client NAME", so
-edict must be on the PATH the client runs hooks with.
+file up next to itself (NAME.edict-backup-TIMESTAMP) before changing it
+and keep only the %d newest of those backups, do nothing when there is
+nothing to change, and print the change as a diff with other hooks'
+string values shown as <redacted>. Running install again replaces the
+whole edict hook entry with the standard one: changes you made to that
+entry by hand are not kept. The backup made before that change has them
+until newer backups push it out. A file with comments is refused rather
+than rewritten.
+The hook command written is "edict hook --client NAME", so edict must be
+on the PATH the client runs hooks with.
 
 Clients, the file written, and whether the client fails closed (blocks
 the shell command when the hook is missing, crashes or times out):
@@ -110,7 +115,7 @@ func hookHelp() string {
 		rows.WriteString(wrap("Fails closed: "+c.FailClosed+".", pad))
 	}
 	return fmt.Sprintf(hookUsage, hook.MCPToolRequestChange, strings.Join(hook.SteeredTools(), ", "),
-		rows.String(), strings.Join(hooksetup.ClientIDs(), ", "))
+		configfile.MaxBackups, rows.String(), strings.Join(hooksetup.ClientIDs(), ", "))
 }
 
 // helpWidth is the column help text wraps at.
@@ -214,14 +219,18 @@ func runHookChange(verb string, args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return hook.ExitError
 	}
+	code := hook.ExitOK
+	if o.PruneErr != nil {
+		code = emit(stderr, backupWarning("edict hook "+verb, o.Client.Name, o.PruneErr))
+	}
 	if installing && !*dryRun {
 		if _, err := exec.LookPath("edict"); err != nil {
-			return emit(stderr, "edict hook install: warning: edict is not on this shell's PATH, so the client "+
+			return max(code, emit(stderr, "edict hook install: warning: edict is not on this shell's PATH, so the client "+
 				"cannot run the hook until it is. Clients that fail closed then block every shell command; the others "+
-				"run commands unsteered.\n")
+				"run commands unsteered.\n"))
 		}
 	}
-	return hook.ExitOK
+	return code
 }
 
 // hookLocations finds the directories hook configs live under. The

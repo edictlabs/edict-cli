@@ -99,6 +99,9 @@ type Outcome struct {
 	Status Status
 	// Backup is the copy of the file made before it was changed.
 	Backup string
+	// PruneErr is why older backups of the file could not all be
+	// removed. The change itself was written; it is a warning.
+	PruneErr error
 	// Diff is the change as a unified diff (always set when the file
 	// changes or would change).
 	Diff string
@@ -260,7 +263,7 @@ func edit(c Client, path string, opts Options, change editFunc, verify func([]by
 		o.Status, o.Message = Failed, err.Error()
 		return o
 	}
-	o.Status, o.Backup, o.Diff = status, res.Backup, res.Diff
+	o.Status, o.Backup, o.PruneErr, o.Diff = status, res.Backup, res.PruneErr, res.Diff
 	return o
 }
 

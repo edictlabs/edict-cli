@@ -33,6 +33,9 @@ type Outcome struct {
 	FileRemoved bool
 	// Backup is the copy of the file made before it was changed.
 	Backup string
+	// PruneErr is why older backups of the file could not all be
+	// removed. The change itself was written; it is a warning.
+	PruneErr error
 	// Diff is the change as a unified diff, set when the file changes or
 	// would change.
 	Diff string
@@ -104,7 +107,7 @@ func run(opts Options, installing bool) (Outcome, error) {
 		o.Status, o.Message = configfile.Failed, err.Error()
 		return o, nil
 	}
-	o.Status, o.FileRemoved, o.Backup, o.Diff = status, res.Removed, res.Backup, res.Diff
+	o.Status, o.FileRemoved, o.Backup, o.PruneErr, o.Diff = status, res.Removed, res.Backup, res.PruneErr, res.Diff
 	return o, nil
 }
 

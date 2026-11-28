@@ -400,3 +400,35 @@ func mapsEqual(a, b map[string]Status) bool {
 	}
 	return true
 }
+
+// TestRepeatedInstallUninstallBoundsBackups: install and uninstall cycles
+// leave at most configfile.MaxBackups backups of the client's file, so the
+// other servers' entries are copied into no more than that many.
+func TestRepeatedInstallUninstallBoundsBackups(t *testing.T) {
+	loc := testLoc(t, "cursor")
+	path := filepath.Join(loc.Home, ".cursor", "mcp.json")
+	writeFile(t, path, "{\n  \"mcpServers\": {\n    \"other\": {\"url\": \"https://example.com/mcp\", \"headers\": {\"Authorization\": \"Bearer t\"}}\n  }\n}\n", 0o600)
+	n := 0
+	now := func() time.Time {
+		n++
+		return fixedNow().Add(time.Duration(n) * time.Second)
+	}
+	opts := Options{Clients: []string{"cursor"}, MCPURL: testURL, Loc: loc, Now: now}
+	for i := 0; i < 4*configfile.MaxBackups; i++ {
+		run := Install
+		if i%2 == 1 {
+			run = Uninstall
+		}
+		out, err := run(opts)
+		if err != nil || len(out) != 1 || out[0].Backup == "" || out[0].PruneErr != nil {
+			t.Fatalf("cycle %d: %+v, %v", i, out, err)
+		}
+	}
+	got, err := filepath.Glob(path + ".edict-backup-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != configfile.MaxBackups {
+		t.Errorf("%d backups, want %d: %v", len(got), configfile.MaxBackups, got)
+	}
+}

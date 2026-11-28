@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/edictlabs/edict-cli/internal/edictcli/configfile"
 	"github.com/edictlabs/edict-cli/internal/edictcli/hook"
 	"github.com/edictlabs/edict-cli/internal/edictcli/mcpsetup"
 )
@@ -29,9 +30,12 @@ Without --client, every client that looks installed is configured.
 
 Both commands leave every other server and setting in the file as it
 was, back the file up next to itself (NAME.edict-backup-TIMESTAMP)
-before changing it, and do nothing when there is nothing to change, so
-running them again is safe. A file with comments is refused rather than
-rewritten.
+before changing it and keep only the %d newest of those backups, and do
+nothing when there is nothing to change. Running install again replaces
+the whole edict entry with the standard one: fields you added to it by
+hand, such as headers or env, are not kept. The backup made before that
+change has them until newer backups push it out. A file with comments is
+refused rather than rewritten.
 
 Flags:
       --client NAMES  Comma-separated clients: %s
@@ -50,7 +54,7 @@ func mcpHelp() string {
 	for _, c := range mcpsetup.Clients {
 		fmt.Fprintf(&rows, "  %-15s %s\n", c.ID, c.Where)
 	}
-	return fmt.Sprintf(mcpUsage, rows.String(), strings.Join(mcpsetup.ClientIDs(), ", "), mcpsetup.DefaultBaseURL)
+	return fmt.Sprintf(mcpUsage, rows.String(), configfile.MaxBackups, strings.Join(mcpsetup.ClientIDs(), ", "), mcpsetup.DefaultBaseURL)
 }
 
 func runMCP(args []string, stdout, stderr io.Writer) int {
@@ -116,10 +120,32 @@ func runMCPChange(verb string, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, "edict mcp %s: could not write the result: %v\n", verb, err)
 	}
+	code := hook.ExitOK
 	if !ok {
-		return hook.ExitError
+		code = hook.ExitError
 	}
-	return hook.ExitOK
+	var warnings strings.Builder
+	for _, o := range outcomes {
+		if o.PruneErr != nil {
+			warnings.WriteString(backupWarning("edict mcp "+verb, o.Client.Name, o.PruneErr))
+		}
+	}
+	if warnings.Len() > 0 {
+		code = max(code, emit(stderr, warnings.String()))
+	}
+	return code
+}
+
+// backupWarning reports that a change was written but edict could not
+// remove all the older backups it keeps beyond configfile.MaxBackups. It
+// is a warning, like the hook installer's PATH warning, not a failure: the
+// config file already holds the change, and failing would invite a re-run
+// that makes one more backup. It is not silent either, because those
+// backups can hold copies of other servers' tokens.
+func backupWarning(cmd, client string, err error) string {
+	return fmt.Sprintf("%s: warning: %s: the change was written, but older edict backups could not all be removed, "+
+		"so more than %d may remain; they can hold copies of other servers' tokens, so delete them by hand: %v\n",
+		cmd, client, configfile.MaxBackups, err)
 }
 
 // locations finds the directories client configs live under. Without a

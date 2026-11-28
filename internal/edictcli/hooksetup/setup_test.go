@@ -290,3 +290,35 @@ func TestRender(t *testing.T) {
 		t.Errorf("failure output:\n%s", b.String())
 	}
 }
+
+// TestRepeatedInstallUninstallBoundsBackups: install and uninstall cycles
+// on a file with other settings leave at most configfile.MaxBackups
+// backups of it.
+func TestRepeatedInstallUninstallBoundsBackups(t *testing.T) {
+	loc := testLoc(t)
+	path := pathFor(t, "claude-code", loc)
+	writeFile(t, path, "{\n  \"theme\": \"dark\"\n}\n")
+	n := 0
+	now := func() time.Time {
+		n++
+		return fixedNow().Add(time.Duration(n) * time.Second)
+	}
+	opts := Options{Client: "claude-code", Loc: loc, Now: now}
+	for i := 0; i < 4*configfile.MaxBackups; i++ {
+		run := Install
+		if i%2 == 1 {
+			run = Uninstall
+		}
+		o, err := run(opts)
+		if err != nil || o.Backup == "" || o.PruneErr != nil {
+			t.Fatalf("cycle %d: %+v, %v", i, o, err)
+		}
+	}
+	got, err := filepath.Glob(path + ".edict-backup-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != configfile.MaxBackups {
+		t.Errorf("%d backups, want %d: %v", len(got), configfile.MaxBackups, got)
+	}
+}

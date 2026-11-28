@@ -6,21 +6,45 @@
 // by the caller before anything is written, is shown as a diff with other
 // entries' string values redacted, backs the file up first, and is atomic
 // (a temporary file renamed into place). Nothing is written on a dry run.
+// After a successful write edict keeps only the newest MaxBackups of its
+// own backups of that file.
 package configfile
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
 // MaxBytes bounds the config files edict reads. Claude Code's
 // ~/.claude.json grows with project history, so the bound is generous.
 const MaxBytes = 64 << 20
+
+// MaxBackups is how many of its own backups edict keeps per config file.
+// Every change makes one, so five covers an install, a few re-runs and an
+// uninstall: enough to undo any recent edict edit by hand. The bound
+// matters because a client's config often holds other MCP servers' bearer
+// tokens, and every backup is one more copy of them; unbounded, 120
+// install and uninstall cycles left 238 copies.
+const MaxBackups = 5
+
+// A backup is named NAME.edict-backup-STAMP, with -N (1 to
+// maxBackupSuffix) added when a backup with the same stamp exists. Backup
+// writes these names and pruneBackups deletes only names that parse back
+// to exactly this form.
+const (
+	backupInfix     = ".edict-backup-"
+	backupStamp     = "20060102T150405Z"
+	maxBackupSuffix = 99
+)
 
 // Status is what an install or uninstall did to one client's entry.
 type Status string
@@ -68,6 +92,9 @@ type Result struct {
 	Backup string
 	// Diff is the change as a unified diff, set whenever Changed is.
 	Diff string
+	// PruneErr is why older backups could not all be removed after the
+	// write. The edit itself succeeded; callers report this as a warning.
+	PruneErr error
 }
 
 // Edit applies c to its file.
@@ -107,10 +134,18 @@ func Edit(c Change) (Result, error) {
 	if c.DryRun {
 		return res, nil
 	}
+	now := time.Now
+	if c.Now != nil {
+		now = c.Now
+	}
+	at := now()
 	if remove {
 		if err := removeFile(target, data); err != nil {
 			return Result{}, err
 		}
+		// The file is gone, but backups of it from earlier edits are not;
+		// they are bounded the same way.
+		res.PruneErr = pruneBackups(target, MaxBackups, "", at)
 		return res, nil
 	}
 	if !existed {
@@ -118,11 +153,7 @@ func Edit(c Change) (Result, error) {
 			return Result{}, fmt.Errorf("create %s: %w", filepath.Dir(target), err)
 		}
 	} else {
-		now := time.Now
-		if c.Now != nil {
-			now = c.Now
-		}
-		backup, err := Backup(target, data, mode, now())
+		backup, err := Backup(target, data, mode, at)
 		if err != nil {
 			return Result{}, err
 		}
@@ -131,6 +162,9 @@ func Edit(c Change) (Result, error) {
 	if err := Replace(target, data, existed, next, mode); err != nil {
 		return Result{}, err
 	}
+	// Pruning runs only once the new content is in place, so a failed
+	// write never costs a backup.
+	res.PruneErr = pruneBackups(target, MaxBackups, filepath.Base(res.Backup), at)
 	return res, nil
 }
 
@@ -179,8 +213,8 @@ func Read(path string) (data []byte, mode fs.FileMode, existed bool, err error) 
 // Backup copies the original file next to it before any change. The name
 // carries a UTC timestamp; an existing backup is never overwritten.
 func Backup(path string, data []byte, mode fs.FileMode, now time.Time) (string, error) {
-	base := path + ".edict-backup-" + now.UTC().Format("20060102T150405Z")
-	for i := 0; i < 100; i++ {
+	base := path + backupInfix + now.UTC().Format(backupStamp)
+	for i := 0; i <= maxBackupSuffix; i++ {
 		name := base
 		if i > 0 {
 			name = fmt.Sprintf("%s-%d", base, i)
@@ -201,6 +235,126 @@ func Backup(path string, data []byte, mode fs.FileMode, now time.Time) (string, 
 		return name, nil
 	}
 	return "", fmt.Errorf("back up %s: too many backups with the same timestamp", path)
+}
+
+// backupName is one of edict's backups of a config file, ordered by its
+// stamp and then its -N suffix, which is the order Backup made them in
+// while the clock moved forward.
+type backupName struct {
+	name  string
+	stamp string
+	n     int
+}
+
+// parseBackupName reports whether name is exactly a name Backup gives a
+// backup of the file called base, and if so its stamp and suffix.
+func parseBackupName(base, name string) (backupName, bool) {
+	rest, ok := strings.CutPrefix(name, base+backupInfix)
+	if !ok || len(rest) < len(backupStamp) {
+		return backupName{}, false
+	}
+	stamp, suffix := rest[:len(backupStamp)], rest[len(backupStamp):]
+	t, err := time.Parse(backupStamp, stamp)
+	if err != nil || t.Format(backupStamp) != stamp {
+		return backupName{}, false
+	}
+	b := backupName{name: name, stamp: stamp}
+	if suffix == "" {
+		return b, true
+	}
+	digits, ok := strings.CutPrefix(suffix, "-")
+	if !ok || digits == "" || digits[0] == '0' || strings.Trim(digits, "0123456789") != "" {
+		return backupName{}, false
+	}
+	n, err := strconv.Atoi(digits)
+	if err != nil || n > maxBackupSuffix {
+		return backupName{}, false
+	}
+	b.n = n
+	return b, true
+}
+
+// removeBackup deletes one pruned backup with unlinkFile, which never
+// removes a directory. Tests replace it to make a removal fail.
+var removeBackup = unlinkFile
+
+// pruneBackups deletes the oldest of edict's backups of path, the resolved
+// config file, until at most keep remain. The only candidates are regular
+// files in path's own directory whose names parse exactly as Backup's
+// names for path: never a symlink (it is neither followed nor removed), a
+// directory, another config file's backups, or anything else. current is
+// the base name of the backup this edit just made, or empty; it is always
+// kept, even when a clock set back gives it an older stamp than the rest.
+// Backups stamped after now were made while the clock was set ahead; they
+// go first, so a stamp from the future cannot hold its copy of the file
+// forever. Every candidate is tried and the errors are joined.
+func pruneBackups(path string, keep int, current string, now time.Time) error {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list backups of %s: %w", path, err)
+	}
+	var found []backupName
+	for _, e := range entries {
+		b, ok := parseBackupName(base, e.Name())
+		if !ok || !e.Type().IsRegular() {
+			continue
+		}
+		if current != "" && b.name == current {
+			keep--
+			continue
+		}
+		found = append(found, b)
+	}
+	keep = max(keep, 0)
+	if len(found) <= keep {
+		return nil
+	}
+	nowStamp := now.UTC().Format(backupStamp)
+	slices.SortFunc(found, func(a, b backupName) int {
+		return cmp.Or(
+			// false sorts before true, so future stamps come first.
+			compareBool(a.stamp <= nowStamp, b.stamp <= nowStamp),
+			cmp.Compare(a.stamp, b.stamp),
+			cmp.Compare(a.n, b.n),
+		)
+	})
+	var errs []error
+	for _, b := range found[:len(found)-keep] {
+		full := filepath.Join(dir, b.name)
+		// Look again just before removing: a name that has become a
+		// symlink or anything but a regular file since the listing is
+		// left alone.
+		fi, err := os.Lstat(full)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !fi.Mode().IsRegular() {
+			continue
+		}
+		if err := removeBackup(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("remove old backups of %s: %w", path, err)
+	}
+	return nil
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case !a:
+		return -1
+	default:
+		return 1
+	}
 }
 
 // errChanged means the file changed between edict reading it and writing.
