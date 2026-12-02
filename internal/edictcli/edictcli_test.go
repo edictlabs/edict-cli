@@ -29,6 +29,7 @@ func TestRun(t *testing.T) {
 		{"help lists preflight", []string{"--help"}, "", 0, "preflight  Check", ""},
 		{"help lists mcp", []string{"--help"}, "", 0, "mcp        Add or remove", ""},
 		{"-h", []string{"-h"}, "", 0, "hook ", ""},
+		{"short version flag", []string{"-v"}, "", 0, "edict " + ReleaseVersion + " (", ""},
 		{"version flag", []string{"--version"}, "", 0, "edict " + ReleaseVersion + " (", ""},
 		{"version command", []string{"version"}, "", 0, "edict " + ReleaseVersion + " (", ""},
 		{"unknown", []string{"deploy"}, "", 1, "", `unknown command "deploy"`},

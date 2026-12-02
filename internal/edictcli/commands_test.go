@@ -83,7 +83,7 @@ func TestPreflightUsage(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{[]string{"preflight", "--help"}, 0, "keyless", ""},
+		{[]string{"preflight", "--help"}, 0, "none found", ""},
 		{[]string{"preflight", "-h"}, 0, "--identity", ""},
 		{[]string{"preflight", "--nope"}, 1, "", "flag provided but not defined"},
 		{[]string{"preflight", "extra"}, 1, "", "unexpected argument"},

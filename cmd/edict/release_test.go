@@ -85,9 +85,8 @@ func readWorkflow(t *testing.T, name string) (workflow, string) {
 
 // TestReleasePublishesToThisRepo pins where and how edict is published: to
 // this repository's own releases, on tag pushes only, by the publish job
-// alone and with nothing but its own GITHUB_TOKEN, after it has refused a
-// repository that is not public, a tag that already has a release and a tag
-// moved since the build, and after every file verified against the bundle
+// alone and with nothing but its own GITHUB_TOKEN, after checking the
+// repository and tag, and after every file verified against the bundle
 // with no credentials. Each job holds only the permissions it needs, and
 // every job runs on a GitHub-hosted runner.
 func TestReleasePublishesToThisRepo(t *testing.T) {
@@ -168,13 +167,15 @@ func TestReleasePublishesToThisRepo(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"$name" != "$GITHUB_REPOSITORY"`,
-		`"$visibility" != "public"`,
 		`"$archived" != "false"`,
 		"select(.tag_name == env.TAG)",
 	} {
 		if !strings.Contains(first.Run, want) {
 			t.Errorf("publish's first step lacks the check %q", want)
 		}
+	}
+	if strings.Contains(first.Run, ".visibility") || strings.Contains(first.Run, "PRERELEASE") {
+		t.Error("repository visibility and release type must not gate tag publication")
 	}
 	if !strings.Contains(pub.Steps[1].Run, `"$tagged" != "$GITHUB_SHA"`) {
 		t.Errorf("publish's second step %q does not check that the tag still names the built commit", pub.Steps[1].Name)

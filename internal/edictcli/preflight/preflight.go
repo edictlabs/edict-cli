@@ -40,14 +40,14 @@ import (
 type Result string
 
 const (
-	// Keyless means no cloud credential source was found: an agent on this
-	// machine cannot reach the cloud except through Edict.
+	// Keyless is the stored value for "none found": no cloud credential source
+	// turned up in the places checked. It is not proof that none exist.
 	Keyless Result = "keyless"
 	// GovernedPath means credential sources were found: Edict is the
 	// governed path, but an agent here could act around it.
 	GovernedPath Result = "governed_path"
 	// Incomplete means nothing was found but at least one check could not
-	// run, so keyless is not established.
+	// run, so a clean result is not established.
 	Incomplete Result = "incomplete"
 )
 

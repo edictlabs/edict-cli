@@ -18,14 +18,14 @@ Usage:
   edict <command> [flags]
 
 Commands:
-  preflight  Check whether this machine holds cloud credentials (keyless or governed path)
+  preflight  Check whether this machine holds cloud credentials (none found or governed path)
   mcp        Add or remove the Edict MCP server in your MCP clients
   hook       Coding-agent hook: steer raw cloud commands to Edict; install it in a client
   version    Print the version
 
 Flags:
   -h, --help     Show this help
-      --version  Print the version
+  -v, --version  Print the version
 
 Run "edict <command> --help" for details on a command.
 `
@@ -81,7 +81,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "-h", "--help", "help":
 		return emit(stdout, usage)
-	case "--version", "version":
+	case "-v", "--version", "version":
 		return emit(stdout, Version()+"\n")
 	case "hook":
 		return runHook(args[1:], stdin, stdout, stderr)

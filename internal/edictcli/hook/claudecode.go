@@ -24,14 +24,18 @@ const (
 // what to do instead, in words an agent can act on.
 func Reason(f *Finding) string {
 	return fmt.Sprintf("Edict steered this command away: `%s` runs %s on this machine. "+
-		"Cloud and infrastructure work goes through Edict, not local tools. "+
-		"Call the Edict MCP tool %s with the change you want (an action, a spec change, or a build). "+
+		"Cloud and infrastructure work goes through Edict, not local tools, and this machine is meant to hold no cloud credentials, so read-only commands are steered too. "+
+		"To change something, call the Edict MCP tool %s with the change you want (an action, a spec change, or a build). "+
 		"Edict checks it against your org's rules, a person approves it with a passkey when it needs approval, "+
 		"and Edict runs it with a credential scoped to that one call and returns a receipt. "+
 		"If the result is pending, call %s with the envelope_id later. "+
-		"This applies to read-only commands too: this machine is meant to hold no cloud credentials. "+
-		"Do not retry the command another way. If the Edict MCP server is not connected, tell the user.",
-		quoted(f.Command), f.Tool, MCPToolRequestChange, MCPToolStatus)
+		"To look something up, use Edict's read tools: %s and %s for an environment, %s for an account's inventory. "+
+		"They show Edict's records, which can be out of date, not a live AWS call. "+
+		"Never send a lookup through %s as a spec_change; that asks for a change. "+
+		"If no read tool has the answer, tell the user. Do not retry the command another way. "+
+		"If the Edict MCP server is not connected, tell the user.",
+		quoted(f.Command), f.Tool, MCPToolRequestChange, MCPToolStatus,
+		MCPToolListResources, MCPToolGetEnvironment, MCPToolListDiscoveredResources, MCPToolRequestChange)
 }
 
 // quoted bounds how much of the steered command a message quotes back, so

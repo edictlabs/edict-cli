@@ -21,9 +21,9 @@ const preflightUsage = `Usage:
 Checks whether this machine holds cloud credentials a coding agent could
 use to act around Edict, and says which path you are on:
 
-  keyless        No credentials found in the places below. An agent
-                 here cannot reach your cloud on its own; every change
-                 goes through Edict.
+  none found     No credentials found in the places below. It cannot
+                 check everything, so this does not prove there are
+                 none.
   governed path  Credentials found. Edict is the governed path, where
                  rules, approvals and receipts apply, but an agent here
                  could use these credentials to act around it.

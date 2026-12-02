@@ -348,11 +348,11 @@ func TestRenderText(t *testing.T) {
 		r    Report
 		want []string
 	}{
-		{"keyless", Report{Result: Keyless}, []string{"edict preflight: keyless\n", "Keyless: no cloud credentials", "opened no credential"}},
+		{"keyless", Report{Result: Keyless}, []string{"edict preflight: none found\n", "None found: preflight found no cloud credentials", "opened no credential"}},
 		{"governed", Report{Result: GovernedPath, Found: []Finding{{SourceFile, "~/.aws/credentials", "AWS shared credentials file (exists; not opened)"}}},
 			[]string{"edict preflight: governed path\n", "Found on this machine:\n  - ~/.aws/credentials (file)", "act around it", "not a boundary"}},
 		{"incomplete", Report{Result: Incomplete, Unchecked: []Unchecked{{SourceFile, "~/.aws/config", "stat failed: permission denied"}}},
-			[]string{"edict preflight: incomplete\n", "Could not check:\n  - ~/.aws/config (file): stat failed", "not confirmed keyless"}},
+			[]string{"edict preflight: incomplete\n", "Could not check:\n  - ~/.aws/config (file): stat failed", "a clean result is not confirmed"}},
 		{"identity", Report{Result: Keyless, Identity: &Identity{"123456789012", "arn:aws:iam::123456789012:user/dev"}}, []string{"account 123456789012\n  arn:aws:iam::123456789012:user/dev\n"}},
 		{"identity error", Report{Result: Keyless, IdentityError: "boom"}, []string{"Identity check failed: boom\n", "the aws CLI ran as it always does"}},
 	}

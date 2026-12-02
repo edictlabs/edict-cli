@@ -8,18 +8,19 @@ import (
 
 // Explanations of each result, in plain words.
 const (
-	keylessText = "Keyless: no cloud credentials were found in the places preflight checks. A coding agent " +
-		"running here cannot reach your cloud on its own. Every change goes through Edict, " +
-		"where your org's rules apply, a person approves what needs approval, and each run " +
-		"gets a credential scoped to that one call and a receipt."
+	keylessText = "None found: preflight found no cloud credentials in the places it checks. It cannot check " +
+		"everything, such as files in other locations, other users or other machines, so this " +
+		"does not prove there are none. Changes made through Edict follow your org's rules, " +
+		"a person approves what needs approval, and each run gets a credential scoped to that " +
+		"one call and a receipt."
 	governedText = "Governed path: cloud credentials were found on this machine. Edict is the " +
 		"governed path, the one where your org's rules, approvals and receipts apply, but an " +
 		"agent running here could use these credentials to act around it. The edict hook " +
-		"steers agents to Edict; it is not a boundary. To make this machine keyless, remove " +
+		"steers agents to Edict; it is not a boundary. To get a clean result, remove " +
 		"the credentials listed above or keep them out of the sessions your agents run in, " +
 		"then run edict preflight again."
 	incompleteText = "Not established: nothing was found, but the checks listed above could " +
-		"not run, so this machine is not confirmed keyless. Fix what stopped them and run " +
+		"not run, so a clean result is not confirmed. Fix what stopped them and run " +
 		"edict preflight again."
 	privacyText = "Preflight checked names and file presence only: it opened no credential " +
 		"file and kept no variable's value. Nothing was stored or sent to Edict."
@@ -77,7 +78,7 @@ func RenderText(w io.Writer, r Report) error {
 func label(r Result) string {
 	switch r {
 	case Keyless:
-		return "keyless"
+		return "none found"
 	case GovernedPath:
 		return "governed path"
 	default:
