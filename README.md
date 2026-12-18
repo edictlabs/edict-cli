@@ -22,8 +22,7 @@ Release candidates install as `edict-rc` instead:
 
     brew install edictlabs/tap/edict-rc
 
-The two conflict, so install one. Until 1.0.0 ships, only `edict-rc` is
-published. Check it with `edict version`.
+The two conflict, so install one. Check it with `edict version`.
 
 Without Homebrew, use the installer attached to each release. Every release
 file is listed in `SHA256SUMS` and covered by a signed build provenance
