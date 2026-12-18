@@ -2,9 +2,6 @@
 // presence-only check of whether this machine holds cloud credentials a
 // coding agent could use to act around Edict.
 //
-// It is unrelated to internal/preflight, which validates environment specs
-// on the server before a provisioning workflow starts.
-//
 // What it may touch is fixed by the interfaces below, and a source test
 // (TestSourceNeverReadsContents) keeps it that way:
 //   - environment variables: whether a known name is set to a non-empty

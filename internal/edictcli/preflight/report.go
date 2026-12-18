@@ -25,10 +25,9 @@ import (
 // ReportPath is the web page that confirms and sends a report.
 const ReportPath = "/lane/preflight/report"
 
-// MaxReportBytes is the server's body cap (maxPreflightReportBody) and the
-// web page's cap on the decoded fragment (MAX_REPORT_BYTES).
-// MaxFragmentChars is the page's cap on the encoded report
-// (MAX_FRAGMENT_CHARS): MaxReportBytes base64 encoded.
+// MaxReportBytes is the largest report Edict accepts, and the web page's cap
+// on the decoded fragment. MaxFragmentChars is the page's cap on the encoded
+// report: MaxReportBytes base64 encoded.
 const (
 	MaxReportBytes   = 16 << 10
 	MaxFragmentChars = (MaxReportBytes + 2) / 3 * 4

@@ -241,8 +241,7 @@ func TestPayload_LargestReportFitsTheCaps(t *testing.T) {
 }
 
 func TestPayload_RefusesOverTheCaps(t *testing.T) {
-	// The web page's caps (MAX_REPORT_BYTES and MAX_FRAGMENT_CHARS on the
-	// report page): 16 KiB, and that many bytes in base64.
+	// The report page's caps: 16 KiB, and that many bytes in base64.
 	if MaxReportBytes != 16384 || MaxFragmentChars != 21848 {
 		t.Fatalf("caps = %d, %d; want the web page's 16384 and 21848", MaxReportBytes, MaxFragmentChars)
 	}

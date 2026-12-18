@@ -37,9 +37,7 @@ Run "edict <command> --help" for details on a command.
 //	-X github.com/edictlabs/edict-cli/internal/edictcli.ReleaseVersion=1.2.0
 //
 // scripts/edict-dist.sh is the one place that does, for the release
-// workflow and make edict-dist alike. Any other build reports "dev". It is
-// edict's own rather than config.Version, which is a constant shared by the
-// server binaries and so cannot be set by -X.
+// workflow and make edict-dist alike. Any other build reports "dev".
 var ReleaseVersion = "dev"
 
 // CommitSHA and BuildTime are the source commit and UTC build time the

@@ -3,8 +3,7 @@ package preflight
 import "testing"
 
 // TestValidAccountID pins the account rule preflight applies to the aws CLI's
-// output: exactly 12 ASCII digits, nothing around them. The same inputs are
-// checked against the server's account rule by a test on the server side.
+// output: exactly 12 ASCII digits, nothing around them.
 func TestValidAccountID(t *testing.T) {
 	for _, tc := range []struct {
 		id   string
