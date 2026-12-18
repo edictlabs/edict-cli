@@ -7,18 +7,40 @@
 The `edict` CLI by [Edict Labs](https://edictlabs.ai).
 
 `edict` sets up coding agents such as Claude Code, Cursor and Codex to work
-with Edict, the lane they use to change your cloud without ever holding your
-credentials. It connects your agent to Edict over MCP, installs a hook that
+with Edict, the production layer for agent harnesses: the way they change your
+cloud without ever holding your credentials. It connects your agent to Edict over MCP, installs a hook that
 steers cloud commands to Edict, and checks that your agent's environment holds
 no cloud credentials.
 
 ## Install
 
-Every release file is listed in `SHA256SUMS` and covered by a signed build
-provenance attestation, attached to the release. The installer checks both
-before it installs anything, and you can check any file yourself before you
-run it. The exact commands are in each release's notes and in the
+With [Homebrew](https://brew.sh) on macOS or Linux:
+
+    brew install edictlabs/tap/edict
+
+Release candidates install as `edict-rc` instead:
+
+    brew install edictlabs/tap/edict-rc
+
+The two conflict, so install one. Until 1.0.0 ships, only `edict-rc` is
+published. Check it with `edict version`.
+
+Without Homebrew, use the installer attached to each release. Every release
+file is listed in `SHA256SUMS` and covered by a signed build provenance
+attestation, attached to the release. The installer checks both before it
+installs anything, and you can check any file yourself before you run it. The exact commands are in each release's notes and in the
 [install guide](https://docs.edictlabs.ai/start/install-cli/).
+
+## Upgrade
+
+    brew upgrade edict        # or: brew upgrade edict-rc
+
+Without Homebrew, run the installer again; each release's notes give the
+exact commands.
+
+## Uninstall
+
+    brew uninstall edict      # or: brew uninstall edict-rc
 
 ## Build from source
 
@@ -43,7 +65,7 @@ runner.
 
 ## Contact
 
-hello@edictlabs.ai. Security reports: [edictlabs.ai/security](https://edictlabs.ai/security/).
+hello@edictlabs.ai. To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
