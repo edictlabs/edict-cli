@@ -18,14 +18,33 @@ Usage:
   edict <command> [flags]
 
 Commands:
-  preflight  Check whether this machine holds cloud credentials (none found or governed path)
-  mcp        Add or remove the Edict MCP server in your MCP clients
-  hook       Coding-agent hook: steer raw cloud commands to Edict; install it in a client
-  version    Print the version
+  connect       Set up Edict in your coding agents: MCP server and hook
+  doctor        Check this machine's Edict setup and say how to fix it
+  preflight     Check whether this machine holds cloud credentials (none found or governed path)
+  mcp           Add or remove the Edict MCP server in your MCP clients
+  hook          Coding-agent hook: steer raw cloud commands to Edict; install it in a client
+  login         Sign the CLI in to Edict in your browser
+  logout        Delete this machine's Edict sign-in
+  whoami        Show who the CLI is signed in as
+  status        Follow a change request; without an ID, choose one of yours
+  pending       List changes waiting for your approval
+  receipt       Show a receipt; without an ID, choose a recent one
+  environments  List environments, or show one by name
+  request       Ask Edict for a change (approved by a person in the web app)
+  undo          Ask Edict to undo an executed change
+  open          Open a change's page in the web app
+  version       Print the version
 
 Flags:
   -h, --help     Show this help
   -v, --version  Print the version
+
+Agents: pass --json. edict also notices when a coding agent runs it (or
+EDICT_AGENT=1 is set) and then never prompts, animates or colours, and
+prints the choices as JSON when an ID is missing. EDICT_INTERACTIVE=1
+brings the interactive views back for a person whose shell looks like an
+agent's. A prompt nobody answers for 30 seconds prints its choices and
+exits 3.
 
 Run "edict <command> --help" for details on a command.
 `
@@ -86,7 +105,31 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "preflight":
 		return runPreflight(args[1:], stdout, stderr)
 	case "mcp":
-		return runMCP(args[1:], stdout, stderr)
+		return runMCP(args[1:], stdin, stdout, stderr)
+	case "connect":
+		return runConnect(args[1:], stdin, stdout, stderr)
+	case "doctor":
+		return runDoctor(args[1:], stdout, stderr)
+	case "login":
+		return runLogin(args[1:], stdout, stderr)
+	case "logout":
+		return runLogout(args[1:], stdout, stderr)
+	case "whoami":
+		return runWhoami(args[1:], stdout, stderr)
+	case "status":
+		return runStatus(args[1:], stdin, stdout, stderr)
+	case "pending":
+		return runPending(args[1:], stdin, stdout, stderr)
+	case "receipt":
+		return runReceipt(args[1:], stdin, stdout, stderr)
+	case "environments":
+		return runEnvironments(args[1:], stdin, stdout, stderr)
+	case "request":
+		return runRequest(args[1:], stdin, stdout, stderr)
+	case "undo":
+		return runUndo(args[1:], stdin, stdout, stderr)
+	case "open":
+		return runOpen(args[1:], stdin, stdout, stderr)
 	default:
 		return usageError(stderr, fmt.Sprintf("edict: unknown command %q\n\n%s", args[0], usage))
 	}

@@ -1,6 +1,7 @@
 package edictcli
 
 import (
+	"bufio"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +24,11 @@ connects, it opens your browser to sign in to Edict and keeps the token
 in its own store. No token is written to any file.
 
 uninstall removes that entry and nothing else.
+
+Codex keeps its config in TOML, so for Codex edict runs
+"codex mcp add edict --url URL" and "codex mcp remove edict" instead of
+editing the file; the backups below do not apply to it. Codex signs you
+in to Edict as soon as the entry is added, so a browser opens then.
 
 Clients and the files written:
 %s
@@ -57,7 +63,7 @@ func mcpHelp() string {
 	return fmt.Sprintf(mcpUsage, rows.String(), configfile.MaxBackups, strings.Join(mcpsetup.ClientIDs(), ", "), mcpsetup.DefaultBaseURL)
 }
 
-func runMCP(args []string, stdout, stderr io.Writer) int {
+func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		return usageError(stderr, mcpHelp())
 	}
@@ -65,13 +71,13 @@ func runMCP(args []string, stdout, stderr io.Writer) int {
 	case "-h", "--help", "help":
 		return emit(stdout, mcpHelp())
 	case "install", "uninstall":
-		return runMCPChange(args[0], args[1:], stdout, stderr)
+		return runMCPChange(args[0], args[1:], stdin, stdout, stderr)
 	default:
 		return usageError(stderr, fmt.Sprintf("edict mcp: unknown command %q\n\n%s", args[0], mcpHelp()))
 	}
 }
 
-func runMCPChange(verb string, args []string, stdout, stderr io.Writer) int {
+func runMCPChange(verb string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("edict mcp "+verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {}
@@ -95,7 +101,8 @@ func runMCPChange(verb string, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, "edict mcp %s: %v\n", verb, err)
 	}
-	opts := mcpsetup.Options{Clients: splitList(*clients), DryRun: *dryRun, Loc: loc}
+	opts := mcpsetup.Options{Clients: splitList(*clients), DryRun: *dryRun, Loc: loc, ClientOutput: stderr,
+		Interactive: atTerminal(stdin, stdout)}
 	var outcomes []mcpsetup.Outcome
 	if verb == "install" {
 		origin := *base
@@ -156,7 +163,7 @@ func locations() (mcpsetup.Locations, error) {
 	if err != nil {
 		return mcpsetup.Locations{}, fmt.Errorf("home directory not found: %w", err)
 	}
-	loc := mcpsetup.Locations{Home: home, ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR")}
+	loc := mcpsetup.Locations{Home: home, ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), CodexHome: os.Getenv("CODEX_HOME")}
 	if dir, err := os.UserConfigDir(); err == nil {
 		loc.ConfigDir = dir
 	}
@@ -171,6 +178,48 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// testTerminal makes tests treat their buffers as a terminal.
+var testTerminal = false
+
+// atTerminal reports whether a person is at a terminal: stdin and stdout
+// are both one.
+func atTerminal(stdin io.Reader, stdout io.Writer) bool {
+	if testTerminal {
+		return true
+	}
+	in, inOK := stdin.(*os.File)
+	out, outOK := stdout.(*os.File)
+	return inOK && outOK && charDevice(in) && charDevice(out)
+}
+
+func charDevice(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// answers reads answers from stdin. One reader serves the whole run, so
+// an answer typed ahead is not lost between two questions.
+var answers struct {
+	src io.Reader
+	r   *bufio.Reader
+}
+
+// askYes asks a yes or no question; only y or yes is yes.
+func askYes(stdin io.Reader, stdout io.Writer, question string) (bool, error) {
+	if _, err := io.WriteString(stdout, question+" [y/N]: "); err != nil {
+		return false, err
+	}
+	if answers.src != stdin {
+		answers.src, answers.r = stdin, bufio.NewReader(stdin)
+	}
+	line, err := answers.r.ReadString('\n')
+	if err != nil && line == "" {
+		return false, err
+	}
+	a := strings.ToLower(strings.TrimSpace(line))
+	return a == "y" || a == "yes", nil
 }
 
 // failure writes a message to stderr and exits 1.

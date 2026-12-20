@@ -2,8 +2,11 @@ package hooksetup
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/edictlabs/edict-cli/internal/edictcli/agents"
 )
 
 // Locations are the directories hook configs live under.
@@ -17,6 +20,9 @@ type Locations struct {
 	// CodexHome is $CODEX_HOME when set, the root of Codex's config
 	// (https://learn.chatgpt.com/docs/config-file/environment-variables).
 	CodexHome string
+	// ConfigDir is os.UserConfigDir, where VS Code keeps its user
+	// settings; "" when unknown.
+	ConfigDir string
 	// Workspace is the repository root for clients configured per
 	// repository (VS Code), or "" when there is none.
 	Workspace string
@@ -54,6 +60,13 @@ type Client struct {
 	// holds the handler (Claude Code, Codex); otherwise the element is the
 	// handler itself (Cursor, VS Code).
 	grouped bool
+	// RepositoryFile means the hook is a file in the repository, which
+	// people commit: it is changed only when asked for by name or after a
+	// yes.
+	RepositoryFile bool
+
+	// detect reports whether the client looks installed.
+	detect func(Locations) bool
 	// legacyCommands are earlier commands edict documented for this
 	// client, recognised as edict's on uninstall and replaced on install.
 	legacyCommands [][]string
@@ -123,6 +136,7 @@ var Clients = []Client{
 			}
 			return filepath.Join(l.Home, ".claude", "settings.json"), nil
 		},
+		detect:  func(l Locations) bool { return agents.ClaudeCode(l.paths()) },
 		event:   "PreToolUse",
 		grouped: true,
 		entry: func(cmd string) any {
@@ -147,6 +161,7 @@ var Clients = []Client{
 			}
 			return filepath.Join(l.Home, ".codex", "hooks.json"), nil
 		},
+		detect:  func(l Locations) bool { return agents.Codex(l.paths()) },
 		event:   "PreToolUse",
 		grouped: true,
 		// Shell commands and unified exec both match as Bash.
@@ -164,6 +179,7 @@ var Clients = []Client{
 		path: func(l Locations) (string, error) {
 			return filepath.Join(l.Home, ".cursor", "hooks.json"), nil
 		},
+		detect:  func(l Locations) bool { return agents.Cursor(l.paths()) },
 		event:   "beforeShellExecution",
 		version: 1,
 		entry: func(cmd string) any {
@@ -185,9 +201,11 @@ var Clients = []Client{
 			}
 			return filepath.Join(l.Workspace, ".github", "hooks", "edict.json"), nil
 		},
-		event:   "PreToolUse",
-		version: 1,
-		owned:   true,
+		detect:         func(l Locations) bool { return agents.VSCode(l.paths()) },
+		event:          "PreToolUse",
+		version:        1,
+		owned:          true,
+		RepositoryFile: true,
 		entry: func(cmd string) any {
 			return vscodeHandler{Type: "command", Command: cmd, TimeoutSec: hookTimeout}
 		},
@@ -195,6 +213,11 @@ var Clients = []Client{
 }
 
 var errNoWorkspace = errors.New("VS Code hooks live in a repository: run this inside one, or pass --workspace")
+
+// paths are the locations agent detection reads.
+func (l Locations) paths() agents.Paths {
+	return agents.Paths{Home: l.Home, ConfigDir: l.ConfigDir, ClaudeConfigDir: l.ClaudeConfigDir, CodexHome: l.CodexHome}
+}
 
 // ClientIDs lists the --client names.
 func ClientIDs() []string {
@@ -214,6 +237,26 @@ func ClientByID(id string) (Client, bool) {
 	}
 	return Client{}, false
 }
+
+// Detect returns the clients that look installed, in order. A client
+// whose hook is a file in the repository is left out when there is no
+// repository, and a note says how to add it.
+func Detect(l Locations) (found []Client, notes []string) {
+	for _, c := range Clients {
+		if !c.detect(l) {
+			continue
+		}
+		if c.RepositoryFile && l.Workspace == "" {
+			notes = append(notes, fmt.Sprintf("%s: skipped; its hook lives in a repository. Run this inside one, or use --client %s --workspace DIR.", c.Name, c.ID))
+			continue
+		}
+		found = append(found, c)
+	}
+	return found, notes
+}
+
+// Path is the config file the client's hook is written to.
+func (c Client) Path(l Locations) (string, error) { return c.path(l) }
 
 // FindWorkspace returns the root of the git repository holding dir: the
 // nearest directory, from dir up, with a .git entry (a directory, or a

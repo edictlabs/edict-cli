@@ -43,7 +43,7 @@ var uninstallInputs = map[string]string{
 func fileClients() []Client {
 	var out []Client
 	for _, c := range Clients {
-		if c.path != nil {
+		if c.path != nil && !c.codexCLI {
 			out = append(out, c)
 		}
 	}

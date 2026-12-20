@@ -17,14 +17,16 @@ import (
 
 const hookUsage = `Usage:
   edict hook [--client NAME]
-  edict hook install   --client NAME [--workspace DIR] [--dry-run]
-  edict hook uninstall --client NAME [--workspace DIR] [--dry-run]
+  edict hook install   [--client NAME] [--workspace DIR] [--dry-run]
+  edict hook uninstall [--client NAME] [--workspace DIR] [--dry-run]
 
 edict hook is the hook your coding agent client runs before each shell
 command. It reads one hook event as JSON on stdin. When the command runs
 a cloud or infrastructure tool, it answers with the client's deny
 decision, whose reason tells the agent to use the Edict MCP tool
-%s instead, so a person approves the change and Edict runs it.
+%s instead, or edict request when that tool is not available, so
+a person approves the change and Edict runs it. edict itself is never
+steered.
 Every other event gets no decision and the client's normal permission
 flow applies. --client picks the client's event format (default
 claude-code).
@@ -41,8 +43,11 @@ Codex and VS Code it is an empty answer. Cursor needs an answer for every
 command, so there it is {"permission": "allow"}, which Cursor does not
 treat as approval (see Cursor below).
 
-install adds the hook to the client's config and uninstall removes it,
-leaving every other hook and setting in the file as it was. Both back the
+install adds the hook to the client's config and uninstall removes it.
+Without --client, both act on every client that looks installed. VS
+Code's hook is a file in the repository, so install writes it only with
+--client vscode or after you say yes at a terminal. Both leave every
+other hook and setting in the file as it was, back the
 file up next to itself (NAME.edict-backup-TIMESTAMP) before changing it
 and keep only the %d newest of those backups, do nothing when there is
 nothing to change, and print the change as a diff with other hooks'
@@ -150,7 +155,7 @@ var hookAdapters = map[string]func(io.Reader, io.Writer, io.Writer) int{
 
 func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "install" || args[0] == "uninstall") {
-		return runHookChange(args[0], args[1:], stdout, stderr)
+		return runHookChange(args[0], args[1:], stdin, stdout, stderr)
 	}
 	fs := flag.NewFlagSet("edict hook", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -175,7 +180,7 @@ func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return run(stdin, stdout, stderr)
 }
 
-func runHookChange(verb string, args []string, stdout, stderr io.Writer) int {
+func runHookChange(verb string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("edict hook "+verb, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {}
@@ -191,41 +196,94 @@ func runHookChange(verb string, args []string, stdout, stderr io.Writer) int {
 	if fs.NArg() > 0 {
 		return usageError(stderr, fmt.Sprintf("edict hook %s: unexpected argument %q\n", verb, fs.Arg(0)))
 	}
-	if *client == "" {
-		return usageError(stderr, fmt.Sprintf("edict hook %s: name the client with --client (%s)\n", verb, strings.Join(hooksetup.ClientIDs(), ", ")))
-	}
-	if _, ok := hooksetup.ClientByID(*client); !ok {
-		return usageError(stderr, fmt.Sprintf("edict hook %s: unknown client %q; supported: %s\n", verb, *client, strings.Join(hooksetup.ClientIDs(), ", ")))
+	if *client != "" {
+		if _, ok := hooksetup.ClientByID(*client); !ok {
+			return usageError(stderr, fmt.Sprintf("edict hook %s: unknown client %q; supported: %s\n", verb, *client, strings.Join(hooksetup.ClientIDs(), ", ")))
+		}
 	}
 	loc, err := hookLocations(*workspace)
 	if err != nil {
 		return failure(stderr, "edict hook %s: %v\n", verb, err)
 	}
-	opts := hooksetup.Options{Client: *client, DryRun: *dryRun, Loc: loc}
-	installing := verb == "install"
-	var o hooksetup.Outcome
-	if installing {
-		o, err = hooksetup.Install(opts)
-	} else {
-		o, err = hooksetup.Uninstall(opts)
+	var clients []string
+	if *client != "" {
+		clients = []string{*client}
 	}
-	if err != nil {
-		return usageError(stderr, fmt.Sprintf("edict hook %s: %v\n", verb, err))
-	}
-	ok, err := hooksetup.Render(stdout, o, *dryRun, installing)
-	if err != nil {
-		return failure(stderr, "edict hook %s: could not write the result: %v\n", verb, err)
-	}
-	if !ok {
-		return hook.ExitError
+	return changeHooks("edict hook "+verb, verb == "install", clients, loc, *dryRun, stdin, stdout, stderr)
+}
+
+// changeHooks installs or removes the hook for each named client, or for
+// every client that looks installed when none is named, and prints each
+// result. It returns the exit code.
+//
+// A hook that is a file in the repository (VS Code's) is changed, on
+// install or uninstall, only when named with --client or after a yes at a
+// terminal.
+func changeHooks(cmd string, installing bool, ids []string, loc hooksetup.Locations, dryRun bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	var notes []string
+	if len(ids) == 0 {
+		found, skipped := hooksetup.Detect(loc)
+		if len(found) == 0 && len(skipped) == 0 {
+			return usageError(stderr, fmt.Sprintf("%s: no supported agent client found; name one with --client (%s)\n", cmd, strings.Join(hooksetup.ClientIDs(), ", ")))
+		}
+		notes = skipped
+		for _, c := range found {
+			if c.RepositoryFile && !dryRun {
+				verb := map[bool]string{true: "write", false: "remove"}[installing]
+				if !atTerminal(stdin, stdout) {
+					notes = append(notes, fmt.Sprintf("%s: skipped; its hook is a file in the repository. Use --client %s to %s it.", c.Name, c.ID, verb))
+					continue
+				}
+				path, err := c.Path(loc)
+				if err != nil {
+					notes = append(notes, fmt.Sprintf("%s: skipped: %v", c.Name, err))
+					continue
+				}
+				q := fmt.Sprintf("%s: %s the hook file %s in the repository?", c.Name, verb, path)
+				if yes, err := askYes(stdin, stdout, q); err != nil || !yes {
+					notes = append(notes, fmt.Sprintf("%s: skipped. Use --client %s to %s it.", c.Name, c.ID, verb))
+					continue
+				}
+			}
+			ids = append(ids, c.ID)
+		}
 	}
 	code := hook.ExitOK
-	if o.PruneErr != nil {
-		code = emit(stderr, backupWarning("edict hook "+verb, o.Client.Name, o.PruneErr))
+	for i, id := range ids {
+		if i > 0 {
+			code = max(code, emit(stdout, "\n"))
+		}
+		opts := hooksetup.Options{Client: id, DryRun: dryRun, Loc: loc}
+		var o hooksetup.Outcome
+		var err error
+		if installing {
+			o, err = hooksetup.Install(opts)
+		} else {
+			o, err = hooksetup.Uninstall(opts)
+		}
+		if err != nil {
+			// Report this client on stderr, exit 1 as before, and go on
+			// with the others.
+			code = max(code, emit(stderr, fmt.Sprintf("%s: %s: %v\n", cmd, id, err)), hook.ExitError)
+			continue
+		}
+		ok, err := hooksetup.Render(stdout, o, dryRun, installing)
+		if err != nil {
+			return failure(stderr, "%s: could not write the result: %v\n", cmd, err)
+		}
+		if !ok {
+			code = hook.ExitError
+		}
+		if o.PruneErr != nil {
+			code = max(code, emit(stderr, backupWarning(cmd, o.Client.Name, o.PruneErr)))
+		}
 	}
-	if installing && !*dryRun {
+	for _, n := range notes {
+		code = max(code, emit(stdout, "\n"+n+"\n"))
+	}
+	if installing && !dryRun && len(ids) > 0 {
 		if _, err := exec.LookPath("edict"); err != nil {
-			return max(code, emit(stderr, "edict hook install: warning: edict is not on this shell's PATH, so the client "+
+			code = max(code, emit(stderr, cmd+": warning: edict is not on this shell's PATH, so the client "+
 				"cannot run the hook until it is. Clients that fail closed then block every shell command; the others "+
 				"run commands unsteered.\n"))
 		}
@@ -242,6 +300,9 @@ func hookLocations(workspace string) (hooksetup.Locations, error) {
 		return hooksetup.Locations{}, fmt.Errorf("home directory not found: %w", err)
 	}
 	loc := hooksetup.Locations{Home: home, ClaudeConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), CodexHome: os.Getenv("CODEX_HOME")}
+	if dir, err := os.UserConfigDir(); err == nil {
+		loc.ConfigDir = dir
+	}
 	if workspace != "" {
 		abs, err := filepath.Abs(workspace)
 		if err != nil {

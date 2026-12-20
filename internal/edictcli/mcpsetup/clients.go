@@ -1,8 +1,9 @@
 package mcpsetup
 
 import (
-	"os"
 	"path/filepath"
+
+	"github.com/edictlabs/edict-cli/internal/edictcli/agents"
 )
 
 // ServerName is the key the Edict entry has in every client's config.
@@ -19,6 +20,8 @@ type Locations struct {
 	// Code's ~/.claude.json into that directory
 	// (https://code.claude.com/docs/en/claude-directory).
 	ClaudeConfigDir string
+	// CodexHome is $CODEX_HOME when set, which moves Codex's ~/.codex.
+	CodexHome string
 }
 
 // Client is one MCP client the helper configures.
@@ -44,6 +47,12 @@ type Client struct {
 	// manual is the setup a client needs when no file can be written.
 	manual       func(mcpURL string) string
 	manualRemove func() string
+	// codexCLI means the codex command adds and removes the entry, because
+	// Codex's config file is TOML.
+	codexCLI bool
+	// OpensBrowser means adding the entry starts a browser sign-in, which
+	// needs a person: never an unattended repair.
+	OpensBrowser bool
 }
 
 // httpEntry is the "type": "http" remote entry Claude Code and VS Code
@@ -81,13 +90,8 @@ var Clients = []Client{
 			}
 			return filepath.Join(l.Home, ".claude.json")
 		},
-		detect: func(l Locations) bool {
-			if l.ClaudeConfigDir != "" {
-				return exists(l.ClaudeConfigDir)
-			}
-			return exists(filepath.Join(l.Home, ".claude.json")) || exists(filepath.Join(l.Home, ".claude"))
-		},
-		entry: func(u string) any { return httpEntry{Type: "http", URL: u} },
+		detect: func(l Locations) bool { return agents.ClaudeCode(l.paths()) },
+		entry:  func(u string) any { return httpEntry{Type: "http", URL: u} },
 	},
 	{
 		ID:    "cursor",
@@ -98,7 +102,7 @@ var Clients = []Client{
 		Source:    "https://cursor.com/docs/context/mcp",
 		container: "mcpServers",
 		path:      func(l Locations) string { return filepath.Join(l.Home, ".cursor", "mcp.json") },
-		detect:    func(l Locations) bool { return exists(filepath.Join(l.Home, ".cursor")) },
+		detect:    func(l Locations) bool { return agents.Cursor(l.paths()) },
 		entry:     func(u string) any { return urlEntry{URL: u} },
 	},
 	{
@@ -117,8 +121,26 @@ var Clients = []Client{
 			}
 			return filepath.Join(l.ConfigDir, "Code", "User", "mcp.json")
 		},
-		detect: func(l Locations) bool { return l.ConfigDir != "" && exists(filepath.Join(l.ConfigDir, "Code", "User")) },
+		detect: func(l Locations) bool { return agents.VSCode(l.paths()) },
 		entry:  func(u string) any { return httpEntry{Type: "http", URL: u} },
+	},
+	{
+		ID:    "codex",
+		Where: "~/.codex/config.toml, through codex mcp add (Codex signs you in to Edict right away)",
+		Name:  "Codex",
+		// config.toml is TOML, so edict runs `codex mcp add edict --url URL`
+		// and `codex mcp remove edict` instead of editing it. Adding a remote
+		// server makes Codex run the OAuth sign-in at once.
+		Source:       "https://developers.openai.com/codex/mcp",
+		codexCLI:     true,
+		OpensBrowser: true,
+		path: func(l Locations) string {
+			if l.CodexHome != "" {
+				return filepath.Join(l.CodexHome, "config.toml")
+			}
+			return filepath.Join(l.Home, ".codex", "config.toml")
+		},
+		detect: func(l Locations) bool { return agents.Codex(l.paths()) },
 	},
 	{
 		ID:    "claude-desktop",
@@ -129,7 +151,7 @@ var Clients = []Client{
 		// Claude connects to them from Anthropic's cloud, so there is no
 		// file to write.
 		Source: "https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp",
-		detect: func(l Locations) bool { return l.ConfigDir != "" && exists(filepath.Join(l.ConfigDir, "Claude")) },
+		detect: func(l Locations) bool { return agents.ClaudeDesktop(l.paths()) },
 		manual: func(u string) string {
 			return "Claude Desktop adds remote servers as connectors, not in claude_desktop_config.json. " +
 				"In Claude Desktop open Settings, Connectors, Add custom connector; name it Edict, enter " + u +
@@ -139,6 +161,11 @@ var Clients = []Client{
 			return "In Claude Desktop open Settings, Connectors, and remove the Edict connector."
 		},
 	},
+}
+
+// paths are the locations agent detection reads.
+func (l Locations) paths() agents.Paths {
+	return agents.Paths{Home: l.Home, ConfigDir: l.ConfigDir, ClaudeConfigDir: l.ClaudeConfigDir, CodexHome: l.CodexHome}
 }
 
 // ClientIDs lists the --client names.
@@ -157,9 +184,4 @@ func clientByID(id string) (Client, bool) {
 		}
 	}
 	return Client{}, false
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

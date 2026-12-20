@@ -29,12 +29,15 @@ func Reason(f *Finding) string {
 		"Edict checks it against your org's rules, a person approves it with a passkey when it needs approval, "+
 		"and Edict runs it with a credential scoped to that one call and returns a receipt. "+
 		"If the result is pending, call %s with the envelope_id later. "+
+		"If %s is not in your tools, or it errors, ask for the change with the edict CLI in the shell instead; it sends the same request: "+
+		"run `edict request --json --env ENVIRONMENT \"the change in words\"` (or `edict request --json --file request.json` with the same request), "+
+		"then `edict status ID --wait --json` for progress, and show the user the approval link it prints. Always pass --json. "+
+		"If edict says it is not signed in, ask the user to run `edict login`. "+
 		"To look something up, use Edict's read tools: %s and %s for an environment, %s for an account's inventory. "+
 		"They show Edict's records, which can be out of date, not a live AWS call. "+
 		"Never send a lookup through %s as a spec_change; that asks for a change. "+
-		"If no read tool has the answer, tell the user. Do not retry the command another way. "+
-		"If the Edict MCP server is not connected, tell the user.",
-		quoted(f.Command), f.Tool, MCPToolRequestChange, MCPToolStatus,
+		"If the read tools are not in your tools, or none has the answer, tell the user. Do not retry the command another way.",
+		quoted(f.Command), f.Tool, MCPToolRequestChange, MCPToolStatus, MCPToolRequestChange,
 		MCPToolListResources, MCPToolGetEnvironment, MCPToolListDiscoveredResources, MCPToolRequestChange)
 }
 

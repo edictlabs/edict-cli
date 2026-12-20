@@ -114,7 +114,7 @@ func TestHookUsage(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{[]string{"hook", "install"}, "", 1, "", "name the client with --client"},
+		{[]string{"hook", "install"}, "", 1, "", "no supported agent client found"},
 		{[]string{"hook", "install", "--client", "zed"}, "", 1, "", `unknown client "zed"`},
 		{[]string{"hook", "uninstall", "--client", "cursor", "extra"}, "", 1, "", "unexpected argument"},
 		{[]string{"hook", "install", "--help"}, "", 0, "requirements.toml", ""},

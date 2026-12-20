@@ -22,7 +22,13 @@ func isolate(t *testing.T) string {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+	useMemStore(t)
 	t.Setenv("EDICT_URL", "")
+	// Tests run inside coding agents too; start from a person's shell.
+	for _, name := range append([]string{"EDICT_AGENT", "EDICT_INTERACTIVE"}, agentMarkers...) {
+		t.Setenv(name, "")
+	}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "AWS_") || strings.HasPrefix(name, "TF_TOKEN_") || strings.HasPrefix(name, "CI_JOB_") ||

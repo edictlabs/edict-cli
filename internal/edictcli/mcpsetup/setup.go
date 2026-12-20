@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"strings"
@@ -121,7 +122,18 @@ type Options struct {
 	Loc    Locations
 	// Now stamps backup names. Nil means time.Now.
 	Now func() time.Time
+	// Run runs a client's own command (Codex). Nil runs it on this machine.
+	Run Runner
+	// ClientOutput receives what a client's own command prints, such as
+	// the sign-in link Codex shows.
+	ClientOutput io.Writer
+	// Interactive says a person is at a terminal. Without one, a client
+	// whose setup opens a browser (Codex) is left for the person to run.
+	Interactive bool
 }
+
+// ErrNoClient means no supported MCP client looks installed.
+var ErrNoClient = errors.New("no supported MCP client found")
 
 // Select resolves the client list. Unknown IDs are an error; an empty
 // list means the detected clients, and none detected is an error.
@@ -134,7 +146,7 @@ func Select(ids []string, loc Locations) ([]Client, error) {
 			}
 		}
 		if len(out) == 0 {
-			return nil, fmt.Errorf("no supported MCP client found; name one with --client (%s)", strings.Join(ClientIDs(), ", "))
+			return nil, fmt.Errorf("%w; name one with --client (%s)", ErrNoClient, strings.Join(ClientIDs(), ", "))
 		}
 		return out, nil
 	}
@@ -166,6 +178,10 @@ func Install(opts Options) ([]Outcome, error) {
 	for _, c := range clients {
 		if c.path == nil {
 			out = append(out, Outcome{Client: c, Status: Manual, Message: c.manual(opts.MCPURL)})
+			continue
+		}
+		if c.codexCLI {
+			out = append(out, codexChange(c, opts, true))
 			continue
 		}
 		value := c.entry(opts.MCPURL)
@@ -205,6 +221,10 @@ func Uninstall(opts Options) ([]Outcome, error) {
 	for _, c := range clients {
 		if c.path == nil {
 			out = append(out, Outcome{Client: c, Status: Manual, Message: c.manualRemove()})
+			continue
+		}
+		if c.codexCLI {
+			out = append(out, codexChange(c, opts, false))
 			continue
 		}
 		path := c.path(opts.Loc)
